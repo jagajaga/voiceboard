@@ -151,8 +151,8 @@ class VoiceIMEService : InputMethodService() {
     // ── Recording ──────────────────────────────────────────────────────────────
 
     private fun startRecording(target: Mode) {
-        if (!Prefs.hasElevenLabsApiKey(applicationContext)) {
-            tvStatus.text = "⚠ No ElevenLabs API key — open VoiceBoard app to set it"
+        if (!Prefs.hasElevenLabsApiKey(applicationContext) && !Prefs.hasApiKey(applicationContext)) {
+            tvStatus.text = "⚠ No API key — open VoiceBoard app to set it"
             return
         }
 
@@ -222,21 +222,19 @@ class VoiceIMEService : InputMethodService() {
         rowRetry.visibility = View.GONE
 
         scope.launch {
-            val apiKey = Prefs.getElevenLabsApiKey(applicationContext)
             val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    ElevenLabsApi.transcribe(file, apiKey, Prefs.getModel(applicationContext))
-                }
+                runCatching { Transcriber.transcribe(applicationContext, file) }
             }
 
-            result.onSuccess { rawText ->
+            result.onSuccess { res ->
+                val rawText = res.text
                 file.delete()
                 onTranscribeSuccess()
                 if (rawText.isNotEmpty()) {
                     val text = cleanUpDictation(rawText)
                     val suffix = if (Prefs.getAutoNewline(applicationContext)) "\n" else " "
                     currentInputConnection?.commitText("$text$suffix", 1)
-                    tvStatus.text = "✓ Done"
+                    tvStatus.text = if (res.viaFallback) "✓ Done (ElevenLabs unreachable — used OpenAI)" else "✓ Done"
                 } else {
                     tvStatus.text = "Nothing heard — try again"
                 }
@@ -272,19 +270,17 @@ class VoiceIMEService : InputMethodService() {
         rowRetry.visibility = View.GONE
 
         scope.launch {
-            val elApiKey = Prefs.getElevenLabsApiKey(applicationContext)
             val oaApiKey = Prefs.getApiKey(applicationContext)
 
             // Step 1: transcribe the voice instruction (ElevenLabs Scribe v2)
             val instruction = withContext(Dispatchers.IO) {
-                runCatching {
-                    ElevenLabsApi.transcribe(file, elApiKey, Prefs.getModel(applicationContext))
-                }
+                runCatching { Transcriber.transcribe(applicationContext, file).text }
             }
 
             if (instruction.isFailure || instruction.getOrDefault("").isEmpty()) {
                 onTranscribeFailure(file, isRephrase = true, selectedText = selectedText)
-                tvStatus.text = "Couldn't hear the instruction — try again"
+                tvStatus.text = instruction.exceptionOrNull()?.message?.let { "Error: $it" }
+                    ?: "Couldn't hear the instruction — try again"
                 resetUI(); return@launch
             }
 

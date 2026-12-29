@@ -65,11 +65,11 @@ object ChatApi {
             .build()
 
         client.newCall(request).execute().use { response ->
-            val body = response.body?.string()
-                ?: throw IOException("Empty response from ChatGPT")
-            if (!response.isSuccessful)
-                throw IOException("ChatGPT error ${response.code}: $body")
-            return extractContent(body)
+            val json = ApiResponse.json(response, "OpenAI")
+            val content = json.optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content", "")
+                ?: throw IOException("OpenAI: no content in answer")
+            return content.trim()
         }
     }
 
@@ -97,35 +97,5 @@ object ChatApi {
         }
         sb.append("\"")
         return sb.toString()
-    }
-
-    /** Minimal extraction of choices[0].message.content from ChatGPT JSON. */
-    private fun extractContent(json: String): String {
-        val marker = "\"content\":"
-        val idx = json.indexOf(marker)
-        if (idx < 0) throw IOException("No content field in response: $json")
-        val afterColon = json.substring(idx + marker.length).trimStart()
-        if (afterColon.startsWith("null")) throw IOException("Null content in response")
-        val q1 = afterColon.indexOf('"')
-        var i = q1 + 1
-        val sb = StringBuilder()
-        while (i < afterColon.length) {
-            val c = afterColon[i]
-            if (c == '\\' && i + 1 < afterColon.length) {
-                when (afterColon[i + 1]) {
-                    '"'  -> { sb.append('"');  i += 2 }
-                    'n'  -> { sb.append('\n'); i += 2 }
-                    'r'  -> { sb.append('\r'); i += 2 }
-                    't'  -> { sb.append('\t'); i += 2 }
-                    '\\' -> { sb.append('\\'); i += 2 }
-                    else -> { sb.append(afterColon[i + 1]); i += 2 }
-                }
-            } else if (c == '"') {
-                break
-            } else {
-                sb.append(c); i++
-            }
-        }
-        return sb.toString().trim()
     }
 }

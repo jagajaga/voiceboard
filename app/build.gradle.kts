@@ -11,8 +11,8 @@ android {
         applicationId = "ai.voiceboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         // No secrets in the APK — key is entered by the user in-app and stored in SharedPreferences
     }
