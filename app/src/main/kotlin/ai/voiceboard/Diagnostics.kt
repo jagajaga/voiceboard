@@ -51,10 +51,11 @@ object Diagnostics {
                 if (label.startsWith("ElevenLabs (with")) {
                     // Don't dump account details; status + whether it is JSON is enough.
                     sb.append("${resp.code}, ${if (body.trimStart().startsWith("{")) "JSON" else "NOT JSON"}\n")
-                    if (!body.trimStart().startsWith("{")) sb.append(ApiResponse.describe(resp, body))
+                    if (!body.trimStart().startsWith("{")) { sb.append(ApiResponse.describe(resp, body)) }
                 } else {
                     sb.append(ApiResponse.describe(resp, body.take(2000)))
                 }
+                Unit
             }
         } catch (e: Exception) {
             sb.append("FAILED after ${System.currentTimeMillis() - started} ms: ${e.javaClass.name}: ${e.message}\n")
