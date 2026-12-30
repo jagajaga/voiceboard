@@ -44,7 +44,7 @@ object Diagnostics {
         val started = System.currentTimeMillis()
         try {
             val rb = Request.Builder().url(url).header("Accept", "application/json")
-            if (header != null && header.second.isNotEmpty()) rb.header(header.first, header.second)
+            if (header != null && header.second.isNotEmpty()) { rb.header(header.first, header.second) }
             client.newCall(rb.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 sb.append("time: ${System.currentTimeMillis() - started} ms\n")
