@@ -170,7 +170,27 @@
             android:layout_height="52dp"
             android:text="Check for updates"
             android:textColor="#E8EDE3"
-            android:backgroundTint="#2D3830" />
+            android:backgroundTint="#2D3830"
+            android:layout_marginBottom="20dp" />
+
+        <!-- Debug report: network test + recent log, shared via the share sheet -->
+        <Button
+            android:id="@+id/btnDebug"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:text="🐞  Debug report"
+            android:textColor="#E8EDE3"
+            android:backgroundTint="#2D3830"
+            android:layout_marginBottom="6dp" />
+
+        <TextView
+            android:id="@+id/tvDebugStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tests the connection to ElevenLabs/OpenAI and shares the log. No API keys in it."
+            android:textColor="#7A8A74"
+            android:textSize="12sp"
+            android:gravity="center" />
 
     </LinearLayout>
 </ScrollView>

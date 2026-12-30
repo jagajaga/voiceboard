@@ -66,6 +66,10 @@ class PermissionActivity : Activity() {
             val r = latest
             if (r != null && Updater.isNewer(r)) startUpdate(r) else checkForUpdate(autoInstall = false)
         }
+        DebugLog.init(this)
+        findViewById<Button>(R.id.btnDebug).setOnClickListener { shareDebugReport() }
+        if (intent?.getBooleanExtra(EXTRA_DEBUG, false) == true) shareDebugReport()
+
         checkForUpdate(autoInstall = intent?.getBooleanExtra(EXTRA_START_UPDATE, false) == true)
         handleInstallStatus(intent)
 
@@ -119,12 +123,46 @@ class PermissionActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent?.getBooleanExtra(EXTRA_START_UPDATE, false) == true) checkForUpdate(autoInstall = true)
+        if (intent?.getBooleanExtra(EXTRA_DEBUG, false) == true) shareDebugReport()
         handleInstallStatus(intent)
     }
 
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    // ── Debug report ─────────────────────────────────────────────────────────
+
+    private var debugRunning = false
+
+    private fun shareDebugReport() {
+        if (debugRunning) return
+        debugRunning = true
+        val btn = findViewById<Button>(R.id.btnDebug)
+        val tv  = findViewById<TextView>(R.id.tvDebugStatus)
+        btn.isEnabled = false
+        tv.text = "Running network test… (up to a minute)"
+        scope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val diag = runCatching { Diagnostics.run(this@PermissionActivity) }
+                    .getOrElse { "diagnostics crashed: $it" }
+                val log = DebugLog.read().takeLast(60_000)
+                "=== VoiceBoard debug report ===\n\n$diag\n=== Recent log ===\n${log.ifEmpty { "(empty)" }}"
+            }
+            debugRunning = false
+            btn.isEnabled = true
+            tv.text = "Report ready (${report.length / 1024} KB) — share it with Suslik"
+            val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            runCatching { clip.setPrimaryClip(android.content.ClipData.newPlainText("VoiceBoard debug", report.take(90_000))) }
+            val f = java.io.File(cacheDir, "voiceboard-debug.txt").apply { writeText(report) }
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "VoiceBoard debug report")
+                .putExtra(Intent.EXTRA_TEXT, report.take(90_000))
+            startActivity(Intent.createChooser(send, "Share debug report"))
+            DebugLog.log("debug", "report shared, ${f.length()} B")
+        }
     }
 
     // ── Self-update ──────────────────────────────────────────────────────────
@@ -237,5 +275,6 @@ class PermissionActivity : Activity() {
 
     companion object {
         const val EXTRA_START_UPDATE = "start_update"
+        const val EXTRA_DEBUG = "debug_report"
     }
 }

@@ -128,6 +128,15 @@ class VoiceIMEService : InputMethodService() {
                 .showInputMethodPicker()
         }
 
+        DebugLog.init(applicationContext)
+        tvStatus.setOnLongClickListener {
+            startActivity(
+                Intent(this, PermissionActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(PermissionActivity.EXTRA_DEBUG, true)
+            )
+            true
+        }
         tvStatus.setOnClickListener {
             if (tvStatus.text?.startsWith("⬆") == true) {
                 startActivity(
@@ -279,7 +288,7 @@ class VoiceIMEService : InputMethodService() {
                 }
             }.onFailure {
                 onTranscribeFailure(file, isRephrase = false, selectedText = "")
-                tvStatus.text = "Error: ${it.message}"
+                tvStatus.text = "Error: ${it.message}\n(long-press here for a debug report)"
             }
 
             resetUI()
