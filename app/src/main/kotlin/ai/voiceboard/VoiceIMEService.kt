@@ -1,6 +1,8 @@
 package ai.voiceboard
 
 import android.content.ContentValues
+import android.content.Intent
+import android.view.inputmethod.EditorInfo
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Environment
@@ -126,7 +128,44 @@ class VoiceIMEService : InputMethodService() {
                 .showInputMethodPicker()
         }
 
+        tvStatus.setOnClickListener {
+            if (tvStatus.text?.startsWith("⬆") == true) {
+                startActivity(
+                    Intent(this, PermissionActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(PermissionActivity.EXTRA_START_UPDATE, true)
+                )
+            }
+        }
+
         return view
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        maybeShowUpdate()
+    }
+
+    /** Show "update available" in the status line; checks GitHub at most every 6 hours. */
+    private fun maybeShowUpdate() {
+        if (!::tvStatus.isInitialized || mode != Mode.IDLE) return
+        val known = Updater.knownNewerBuild(applicationContext)
+        if (known > 0) { showUpdateHint(known); return }
+        if (!Updater.dueForCheck(applicationContext)) return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() }.getOrNull() }
+                ?: return@launch
+            Updater.rememberCheck(applicationContext, r.build)
+            if (Updater.isNewer(r)) showUpdateHint(r.build)
+        }
+    }
+
+    private fun showUpdateHint(build: Int) {
+        if (mode != Mode.IDLE || rowRetry.visibility == View.VISIBLE) return
+        val current = tvStatus.text?.toString().orEmpty()
+        if (current.isEmpty() || current.startsWith("⬆") || current.startsWith("✓")) {
+            tvStatus.text = "⬆ Update available (build $build) — tap to install"
+        }
     }
 
     /** Called by Android whenever the selection/cursor changes — show/hide Rephrase. */

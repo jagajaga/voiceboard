@@ -3,12 +3,17 @@ package ai.voiceboard
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.provider.Settings
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import kotlinx.coroutines.*
 
 /**
  * Setup screen — three steps:
@@ -19,6 +24,11 @@ import android.widget.*
 class PermissionActivity : Activity() {
 
     private val RC_AUDIO = 1001
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var latest: Updater.Release? = null
+    private var updating = false
+    private lateinit var tvUpdate: TextView
+    private lateinit var btnUpdate: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +57,17 @@ class PermissionActivity : Activity() {
         }
 
         updateGrantButton(btnGrant, tvInstr)
+
+        findViewById<TextView>(R.id.tvVersion).text =
+            "VoiceBoard ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+        tvUpdate  = findViewById(R.id.tvUpdateStatus)
+        btnUpdate = findViewById(R.id.btnUpdate)
+        btnUpdate.setOnClickListener {
+            val r = latest
+            if (r != null && Updater.isNewer(r)) startUpdate(r) else checkForUpdate(autoInstall = false)
+        }
+        checkForUpdate(autoInstall = intent?.getBooleanExtra(EXTRA_START_UPDATE, false) == true)
+        handleInstallStatus(intent)
 
         btnGrant.setOnClickListener {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -95,6 +116,89 @@ class PermissionActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_START_UPDATE, false) == true) checkForUpdate(autoInstall = true)
+        handleInstallStatus(intent)
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ── Self-update ──────────────────────────────────────────────────────────
+
+    private fun checkForUpdate(autoInstall: Boolean) {
+        if (updating) return
+        tvUpdate.text = "Checking for updates…"
+        btnUpdate.isEnabled = false
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { Updater.fetchLatest() } }
+            btnUpdate.isEnabled = true
+            result.onSuccess { r ->
+                latest = r
+                Updater.rememberCheck(this@PermissionActivity, r.build)
+                if (Updater.isNewer(r)) {
+                    tvUpdate.text = "New version: build ${r.build}" +
+                        (if (r.summary.isNotEmpty()) "\n${r.summary}" else "")
+                    btnUpdate.text = "⬆  Install update"
+                    if (autoInstall) startUpdate(r)
+                } else {
+                    tvUpdate.text = "✓ Up to date"
+                    btnUpdate.text = "Check for updates"
+                }
+            }.onFailure {
+                tvUpdate.text = "Couldn't check: ${it.message}"
+                btnUpdate.text = "Check for updates"
+            }
+        }
+    }
+
+    private fun startUpdate(r: Updater.Release) {
+        if (updating) return
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            tvUpdate.text = "Allow VoiceBoard to install updates, then come back and tap Install."
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        updating = true
+        btnUpdate.isEnabled = false
+        tvUpdate.text = "Downloading build ${r.build}…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val apk = Updater.download(this@PermissionActivity, r) { pct ->
+                        runOnUiThread { tvUpdate.text = "Downloading build ${r.build}… $pct%" }
+                    }
+                    Updater.install(this@PermissionActivity, apk)
+                }
+            }
+            result.onSuccess { tvUpdate.text = "Installing build ${r.build}…" }
+                .onFailure { tvUpdate.text = "Update failed: ${it.message}" }
+            updating = false
+            btnUpdate.isEnabled = true
+        }
+    }
+
+    private fun handleInstallStatus(intent: Intent?) {
+        if (intent?.action != Updater.ACTION_INSTALL_STATUS) return
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm != null) startActivity(confirm)
+            }
+            PackageInstaller.STATUS_SUCCESS -> tvUpdate.text = "✓ Updated"
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
+                tvUpdate.text = "Update not installed: $msg"
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updateGrantButton(
@@ -129,5 +233,9 @@ class PermissionActivity : Activity() {
             btn.isEnabled = true
             tv.text = "Step 1: grant microphone access.\nStep 2: enable VoiceBoard in Settings.\nStep 3: paste your OpenAI key below."
         }
+    }
+
+    companion object {
+        const val EXTRA_START_UPDATE = "start_update"
     }
 }

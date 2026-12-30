@@ -55,5 +55,5 @@ jobs:
           gh release delete latest --yes 2>/dev/null || true
           gh release create latest voiceboard.apk \
             --title "VoiceBoard — latest build" \
-            --notes "Built from $(git log -1 --pretty='%h %s')" \
+            --notes "Build ${{ github.run_number }} · Built from $(git log -1 --pretty='%h %s')" \
             --prerelease

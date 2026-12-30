@@ -11,8 +11,11 @@ android {
         applicationId = "ai.voiceboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        // CI run number = build number: every push to main gets a higher versionCode,
+        // which the in-app updater compares against the "latest" GitHub release.
+        val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+        versionCode = buildNumber
+        versionName = "1.2.$buildNumber"
 
         // No secrets in the APK — key is entered by the user in-app and stored in SharedPreferences
     }
